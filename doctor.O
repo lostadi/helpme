@@ -1,7 +1,7 @@
 #!/usr/bin/env O
 # helpme doctor — surface broken/missing pieces so setup is not tribal knowledge.
 #
-# Env: HELPME_DB, OLANG (optional), HELPME_DIR (optional)
+# Env: HELPME_DB, HELPME_DIR, OLANG, O_BACKENDS_DIR
 
 python^(
 import os, shutil, sqlite3, sys, platform
@@ -59,37 +59,27 @@ lines.append(f"\033[1;32mhelpme doctor\033[0m  \033[90m— is anything invisible
 
 # --- Runtime --- #
 section("Runtime")
-olang = os.environ.get("OLANG", "")
-candidates = [
-    olang,
-    str(Path.home() / "OSTADIX/target/release/O"),
-    str(Path.home() / "helpme/OSTADIX/target/release/O"),
-    shutil.which("O") or "",
-]
-found_o = next((c for c in candidates if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
+found_o = shutil.which(os.environ.get("OLANG", "O"))
 if found_o:
     ok("OSTADIX binary", found_o)
 else:
     fail("OSTADIX binary not found", "cd ~/helpme && ./install.sh")
 
-backends = Path(DIR) / "backends"
-if backends.is_dir() or backends.is_symlink():
-    ok("Backends directory", str(backends))
+backends = os.environ.get("O_BACKENDS_DIR")
+if not backends:
+    ok("Backend selection", "OSTADIX runtime defaults")
+elif Path(backends).is_dir():
+    ok("Backends directory", backends)
 else:
-    fail("Backends missing", "run install.sh")
+    fail("Backends missing", "set O_BACKENDS_DIR to the OSTADIX backend directory")
 
+program_dir = Path(os.environ.get("HELPME_PROGRAM_DIR", DIR))
 for prog in ("reindex.O", "lookup.O", "ai_explain.O", "search.O", "map.O",
              "doctor.O", "stats.O", "undoc.O", "topics.O", "system.O", "setup.O"):
-    p = Path(DIR) / prog
-    if p.is_file():
+    if (program_dir / prog).is_file():
         ok(prog)
     else:
-        # also accept repo-local during dev
-        repo = Path.cwd() / prog
-        if repo.is_file():
-            warn(f"{prog} not installed to HELPME_DIR", "re-run install.sh")
-        else:
-            fail(f"{prog} missing", "re-run install.sh")
+        fail(f"{prog} missing", "re-run install.sh")
 
 # --- Core CLI deps --- #
 section("CLI dependencies")

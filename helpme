@@ -28,7 +28,9 @@
 # Env:
 #   HELPME_DIR     where .O programs and the SQLite DB live
 #   HELPME_DB      path to index.db (default: $HELPME_DIR/db/index.db)
-#   OLANG          path to the OSTADIX runtime binary
+#   OLANG          OSTADIX runtime executable (default: O on PATH)
+#   O_LANG_ROOT    optional OSTADIX checkout
+#   O_BACKENDS_DIR optional absolute OSTADIX backend directory
 #   HELPME_WORKERS parallel reindex workers (default 16)
 #   HELPME_LIMIT   max rows for search/undoc
 #   OLLAMA_HOST / LLAMACPP_HOST / HELPME_AI_MODEL   AI backends
@@ -37,8 +39,6 @@ set -euo pipefail
 
 # --- Config --- #
 HELPME_DIR="${HELPME_DIR:-${HOME}/.local/share/helpme}"
-OLANG="${OLANG:-${HOME}/OSTADIX/target/release/O}"
-BACKENDS="${HELPME_DIR}/backends"
 export HELPME_DB="${HELPME_DB:-${HELPME_DIR}/db/index.db}"
 export HELPME_DIR
 
@@ -46,6 +46,19 @@ VERSION="0.4.0"
 
 # Prefer a repo-local .O when developing (next to this script)
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${OLANG:-}" ]]; then
+    if [[ -n "${O_LANG_ROOT:-}" && -x "${O_LANG_ROOT}/target/release/O" ]]; then
+        OLANG="${O_LANG_ROOT}/target/release/O"
+    elif command -v O >/dev/null 2>&1; then
+        OLANG="O"
+    elif [[ -x "${REPO_DIR}/OSTADIX/target/release/O" ]]; then
+        OLANG="${REPO_DIR}/OSTADIX/target/release/O"
+    else
+        OLANG="${HOME}/OSTADIX/target/release/O"
+    fi
+fi
+export OLANG
+
 prog_path() {
     local name="$1"
     if [[ -f "${REPO_DIR}/${name}" ]]; then
@@ -57,15 +70,39 @@ prog_path() {
 
 run_o() {
     local prog="$1"
-    shift || true
     local path
     path="$(prog_path "$prog")"
     if [[ ! -f "$path" ]]; then
         echo "[helpme] Missing ${prog} (expected at ${path})" >&2
         echo "         Re-run install.sh from the helpme repo." >&2
-        exit 1
+        return 1
     fi
-    exec "$OLANG" "$path" "$BACKENDS"
+    if ! command -v "$OLANG" >/dev/null 2>&1; then
+        printf '[helpme] OSTADIX runtime %s is missing. Run install.sh or set OLANG.\n' "$OLANG" >&2
+        return 1
+    fi
+
+    local backends="${O_BACKENDS_DIR:-${BACKENDS_DIR:-}}"
+    if [[ -z "$backends" ]]; then
+        if [[ -n "${O_LANG_ROOT:-}" ]]; then
+            backends="${O_LANG_ROOT}/backends"
+        elif [[ -d "${HELPME_DIR}/backends" ]]; then
+            backends="${HELPME_DIR}/backends"
+        elif [[ -d "${REPO_DIR}/OSTADIX/backends" ]]; then
+            backends="${REPO_DIR}/OSTADIX/backends"
+        elif [[ "$OLANG" == */target/release/O && -d "${OLANG%/target/release/O}/backends" ]]; then
+            backends="${OLANG%/target/release/O}/backends"
+        fi
+    fi
+    if [[ -n "$backends" ]]; then
+        if [[ ! -d "$backends" ]]; then
+            printf '[helpme] OSTADIX backend directory is missing at %s\n' "$backends" >&2
+            return 1
+        fi
+        O_BACKENDS_DIR="$(cd -- "$backends" && pwd -P)"
+        export O_BACKENDS_DIR
+    fi
+    HELPME_PROGRAM_DIR="${path%/*}" exec "$OLANG" --quiet "$path"
 }
 
 pkg_hint() {
@@ -80,29 +117,6 @@ pkg_hint() {
         echo "install ${pkg} with your package manager"
     fi
 }
-
-# --- Guards --- #
-if [[ ! -x "$OLANG" ]]; then
-    # Fall back to PATH
-    if command -v O &>/dev/null; then
-        OLANG="$(command -v O)"
-    else
-        echo "[helpme] OSTADIX binary not found at: $OLANG"
-        echo "         Run install.sh to build it, or set OLANG=/path/to/O"
-        exit 1
-    fi
-fi
-
-if [[ ! -d "$BACKENDS" ]]; then
-    # Dev convenience: use vendored backends next to repo
-    if [[ -d "${REPO_DIR}/OSTADIX/backends" ]]; then
-        BACKENDS="${REPO_DIR}/OSTADIX/backends"
-    else
-        echo "[helpme] Backends dir not found at: $BACKENDS"
-        echo "         Run install.sh to set up the directory structure."
-        exit 1
-    fi
-fi
 
 # --- Dispatch --- #
 ACTION="${1:-tui}"
@@ -230,7 +244,7 @@ tui|"")
         exit 1
     fi
 
-    PREVIEW_CMD="HELPME_DB='${HELPME_DB}' HELPME_DIR='${HELPME_DIR}' OLANG='${OLANG}' '${0}' {1}"
+    PREVIEW_CMD="'${0}' {1}"
 
     # Ensure kind column exists (older indexes predate it)
     sqlite3 "$HELPME_DB" "ALTER TABLE commands ADD COLUMN kind TEXT DEFAULT 'binary';" 2>/dev/null || true
@@ -247,7 +261,7 @@ tui|"")
         --preview="${PREVIEW_CMD}" \
         --preview-window="right:60%:wrap" \
         --bind "enter:execute('${0}' {1} | ${BAT_CMD:-cat})" \
-        --bind "ctrl-a:execute(HELPME_DB='${HELPME_DB}' '${0}' ai {1})" \
+        --bind "ctrl-a:execute('${0}' ai {1})" \
         --bind "ctrl-r:execute('${0}' reindex)" \
         --bind "ctrl-t:execute('${0}' topics | ${BAT_CMD:-cat})" \
         --bind "ctrl-s:execute(echo -n 'search> '; read -r q; '${0}' search \"\$q\" | ${BAT_CMD:-less -R})" \
@@ -263,9 +277,9 @@ tui|"")
     fi
     export HELPME_QUERY="$ACTION"
     if command -v bat &>/dev/null; then
-        "$OLANG" "$(prog_path lookup.O)" "$BACKENDS" | bat --plain --paging=never
+        run_o lookup.O | bat --plain --paging=never
     else
-        "$OLANG" "$(prog_path lookup.O)" "$BACKENDS"
+        run_o lookup.O
     fi
     ;;
 

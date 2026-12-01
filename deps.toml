@@ -7,7 +7,7 @@ git = "https://github.com/lostadi/OSTADIX.git"
 path = "OSTADIX"
 required = true
 role = "Runtime for .O programs (binary `O` + backends/)"
-build = "cargo build --release --manifest-path=OSTADIX/Cargo.toml"
+build = "./OSTADIX/install runtime"
 binary = "OSTADIX/target/release/O"
 backends = "OSTADIX/backends"
 
@@ -20,8 +20,8 @@ required = true
 role = "Local command index database"
 
 [dependencies.rust]
-required = true
-role = "Toolchain to build OSTADIX (cargo / rustc)"
+required = false
+role = "Toolchain when building OSTADIX from source (cargo / rustc)"
 url = "https://rustup.rs"
 
 # Installed/upgraded per-OS by: helpme setup

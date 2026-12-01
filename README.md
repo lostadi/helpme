@@ -17,8 +17,8 @@ most important everyday tasks on *this* system.
 
 | Dependency | Role | How helpme gets it |
 |------------|------|--------------------|
-| **[OSTADIX](https://github.com/lostadi/OSTADIX)** | Runtime for every `.O` program (`O` binary + language backends) | `./OSTADIX` if present, otherwise `~/OSTADIX` (cloned and built by `install.sh`) |
-| **Rust / cargo** | Build OSTADIX | [rustup](https://rustup.rs) |
+| **[OSTADIX](https://github.com/lostadi/OSTADIX)** | Runtime for every `.O` program | An installed `O` executable or the OSTADIX runtime installer |
+| **Rust / cargo** | Build OSTADIX from source | [rustup](https://rustup.rs) |
 | **Python 3** | OSTADIX Python backend (logic in most `.O` files) | OS package / Termux `pkg install python` |
 | **sqlite3** | Local index (`~/.local/share/helpme/db/index.db`) | Usually preinstalled; else OS package |
 
@@ -59,11 +59,9 @@ cd ~/helpme
 ./install.sh
 ```
 
-`install.sh` will:
+`install.sh` performs these steps.
 
-1. Ensure **OSTADIX** is present (`./OSTADIX`, or `~/OSTADIX`, cloning
-   https://github.com/lostadi/OSTADIX.git when the tree is missing) and
-   `cargo build --release` → `O` binary  
+1. Use an installed `O` executable or bootstrap OSTADIX with `./install runtime`
 2. Install all `.O` programs to `~/.local/share/helpme/`  
 3. Install the `helpme` wrapper to `~/.local/bin/helpme`  
 4. Run **`helpme setup`** (optional packages for this OS)  
@@ -88,8 +86,10 @@ helpme              # fuzzy-browse every indexed command
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `OLANG` | `~/OSTADIX/target/release/O` or baked path | Path to OSTADIX `O` binary |
-| `OLANG_DIR` | `./OSTADIX` or `~/OSTADIX` | Tree used by `install.sh` |
+| `OLANG` | Configured checkout, `O` on `PATH`, or a local checkout | OSTADIX executable or command name |
+| `O_LANG_ROOT` | Unset | OSTADIX checkout used for runtime resolution and backend shims |
+| `O_BACKENDS_DIR` | OSTADIX runtime discovery | Optional absolute path to OSTADIX backend shims |
+| `OLANG_DIR` | `./OSTADIX` or `~/OSTADIX` | Checkout used by `install.sh` when `O_LANG_ROOT` is unset |
 | `HELPME_DIR` | `~/.local/share/helpme` | Installed `.O` programs + DB |
 | `HELPME_DB` | `$HELPME_DIR/db/index.db` | SQLite index |
 | `HELPME_WORKERS` | `16` | Parallel reindex workers |
@@ -166,20 +166,14 @@ helpme --help
 
 ## OSTADIX dependency details
 
-- **Repo:** https://github.com/lostadi/OSTADIX  
-- **Checkout:** `./OSTADIX` if that tree is in the helpme repo, otherwise `~/OSTADIX`  
-- **Binary:** `$OLANG_DIR/target/release/O`  
-- **Backends:** `$OLANG_DIR/backends/` (symlinked into `HELPME_DIR` on install)
-
-Build only:
+Run the OSTADIX installer from its checkout if `O` is unavailable.
 
 ```bash
-cargo build --release --manifest-path="${OLANG_DIR:-$HOME/OSTADIX}/Cargo.toml"
+./install runtime
+source "$HOME/.config/ostadix/env.sh"
 ```
 
-Logic lives in `python^(...)_python` blocks (and `O^(...)_O` in `stats.O`).
-OSTADIX parses `$IDENT` anywhere in a block as a binding — use `\$IDENT` when
-a backend must see a literal `$` (e.g. shell `$PATH`).
+Logic lives in `python^(...)_python` blocks. `stats.O` passes its report between two Python blocks using a standalone Ostadix value splice. The Python blocks read helpme settings through `os.environ`.
 
 ---
 

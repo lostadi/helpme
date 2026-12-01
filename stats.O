@@ -1,6 +1,6 @@
 #!/usr/bin/env O
 # helpme stats — coverage report for the local command index.
-# Uses OSTADIX sql + python: query in SQL, present in Python.
+# Gather SQLite statistics and pass the report to the Python formatter.
 
 O^(
 let report = python^(
@@ -76,7 +76,6 @@ python^(
 import json, os, textwrap
 
 raw = $report
-# $report may arrive as O text; coerce
 if not isinstance(raw, str):
     raw = str(raw)
 data = json.loads(raw)

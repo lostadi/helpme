@@ -7,9 +7,7 @@
 #   HELPME_FORCE — "1" to re-index already-seen entries
 #   HELPME_WORKERS — parallel harvest workers (default 16)
 #
-# Note: all logic lives in Python blocks because OSTADIX parses $IDENT inside
-# bash blocks as binding references, making bash vars conflict. Python's exec()
-# is opaque to the OSTADIX parser.
+# Read runtime settings and PATH through Python's environment API.
 
 python^(
 import os, sqlite3, subprocess, sys, stat, datetime, re, shutil
